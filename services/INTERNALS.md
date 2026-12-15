@@ -67,5 +67,6 @@ Model each one on its builder in `concierge/processes.py` (same span names and a
 ## Telemetry rules
 
 - Spans come from real work: one span per step, an explicit status, `telemetry.fail` for failures. Put `ticket.id`, `account.id`, `app.customer.id`, `app.customer.name` (`customers.attrs()` gives both) and the business ids (`order.id`, `transfer.id`) on the root span of a process.
+- Every span that starts while `http.customer` names a customer (a request with the `x-customer-id` header, or a handler that sets it) also gets `app.customer.id`, and `app.customer.name` once `customers.attrs()` has looked it up (`telemetry.CustomerStamp`). A span that names a customer itself keeps that one.
 - Never put the word "moov" in any span, log, metric or attribute.
 - The orb's shell sets `OTEL_EXPORTER_OTLP_ENDPOINT` to Honeycomb. Run everything with `FAKECO_LOCAL=1` (never with `FAKECO_EXPORT=1`), so nothing is sent.
