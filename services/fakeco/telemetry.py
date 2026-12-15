@@ -7,10 +7,10 @@ from opentelemetry._logs import get_logger_provider, set_logger_provider
 from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 
-from . import config
+from . import config, http
 
 _done = False
 _version = config.VERSION   # the service.version of everything that leaves this process from now on; a release flag change sets a new one (api.change_marker)
@@ -46,6 +46,16 @@ class VersionStamp(SpanExporter):
         return self.inner.force_flush(timeout_millis)
 
 
+class CustomerStamp(SpanProcessor):
+    """Puts the customer that http.customer names (the x-customer-id header, or a handler that sets it) on every span that starts meanwhile:
+    app.customer.id, and app.customer.name once customers.attrs() has looked it up. A span that names a customer itself keeps that one."""
+    def on_start(self, span, parent_context=None):
+        who = http.customer.get()
+        if who and who.get("customer_id") and "app.customer.id" not in (span.attributes or {}):
+            from . import customers   # here, not at the top: customers imports db, which imports this module
+            span.set_attributes(customers.known(who["customer_id"]))
+
+
 def exporting():
     """Export only when an endpoint is set, and on one machine (FAKECO_LOCAL=1) only when FAKECO_EXPORT=1 too: a developer's shell may carry an
     OTEL_EXPORTER_OTLP_ENDPOINT that is not meant for this system."""
@@ -74,6 +84,7 @@ def init(service):
         return
     _done = True
     tp = TracerProvider(resource=resource(service))
+    tp.add_span_processor(CustomerStamp())
     if exporting():
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
         tp.add_span_processor(BatchSpanProcessor(VersionStamp(OTLPSpanExporter()), schedule_delay_millis=2000))
